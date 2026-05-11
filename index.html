@@ -64,6 +64,7 @@
     .cell {
       border: 1px solid rgba(255, 255, 255, 0.04);
       background: #25395d;
+      transition: background-color 120ms ease, transform 120ms ease;
     }
 
     .snake {
@@ -78,6 +79,7 @@
     .food {
       background: #ff4d6d;
       border-radius: 50%;
+      animation: pulse 700ms infinite alternate;
     }
 
     .message {
@@ -103,6 +105,16 @@
 
     button:hover {
       background: #7dd3fc;
+    }
+
+    @keyframes pulse {
+      from {
+        transform: scale(0.72);
+      }
+
+      to {
+        transform: scale(0.95);
+      }
     }
 
     @media (max-width: 520px) {
@@ -134,18 +146,60 @@
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 
   <script type="text/babel">
-    const { useState } = React;
+    const { useEffect, useState } = React;
 
     const BOARD_SIZE = 20;
-    const START_SNAKE = [
-      { x: 9, y: 10 },
-      { x: 8, y: 10 },
-      { x: 7, y: 10 }
-    ];
+    const START_DIRECTION = "RIGHT";
     const START_FOOD = { x: 14, y: 10 };
+    const DIRECTIONS = {
+      UP: { x: 0, y: -1 },
+      DOWN: { x: 0, y: 1 },
+      LEFT: { x: -1, y: 0 },
+      RIGHT: { x: 1, y: 0 }
+    };
+
+    function getStartSnake() {
+      return [
+        { x: 9, y: 10 },
+        { x: 8, y: 10 },
+        { x: 7, y: 10 }
+      ];
+    }
 
     function samePosition(first, second) {
       return first.x === second.x && first.y === second.y;
+    }
+
+    function isOppositeDirection(firstDirection, secondDirection) {
+      const first = DIRECTIONS[firstDirection];
+      const second = DIRECTIONS[secondDirection];
+
+      return first.x + second.x === 0 && first.y + second.y === 0;
+    }
+
+    function isOutsideBoard(position) {
+      return (
+        position.x < 0 ||
+        position.x >= BOARD_SIZE ||
+        position.y < 0 ||
+        position.y >= BOARD_SIZE
+      );
+    }
+
+    function createFood(snake) {
+      let newFood = {
+        x: Math.floor(Math.random() * BOARD_SIZE),
+        y: Math.floor(Math.random() * BOARD_SIZE)
+      };
+
+      while (snake.some((part) => samePosition(part, newFood))) {
+        newFood = {
+          x: Math.floor(Math.random() * BOARD_SIZE),
+          y: Math.floor(Math.random() * BOARD_SIZE)
+        };
+      }
+
+      return newFood;
     }
 
     function Score({ value }) {
@@ -195,10 +249,124 @@
       );
     }
 
+    function GameMessage({ status, onStart }) {
+      if (status === "playing") {
+        return (
+          <section className="message">
+            <span>Playing</span>
+          </section>
+        );
+      }
+
+      return (
+        <section className="message">
+          <span>{status === "over" ? "Game over" : "Ready"}</span>
+          <button type="button" onClick={onStart}>
+            {status === "over" ? "Restart" : "Start"}
+          </button>
+        </section>
+      );
+    }
+
     function Game() {
-      const [snake] = useState(START_SNAKE);
-      const [food] = useState(START_FOOD);
-      const [score] = useState(0);
+      const [snake, setSnake] = useState(getStartSnake);
+      const [food, setFood] = useState(START_FOOD);
+      const [direction, setDirection] = useState(START_DIRECTION);
+      const [status, setStatus] = useState("ready");
+      const [score, setScore] = useState(0);
+      const speed = Math.max(80, 180 - score);
+
+      function startGame() {
+        setSnake(getStartSnake());
+        setFood(START_FOOD);
+        setDirection(START_DIRECTION);
+        setScore(0);
+        setStatus("playing");
+      }
+
+      function changeDirection(nextDirection) {
+        setDirection((currentDirection) => {
+          if (isOppositeDirection(currentDirection, nextDirection)) {
+            return currentDirection;
+          }
+
+          return nextDirection;
+        });
+
+        setStatus((currentStatus) => {
+          return currentStatus === "ready" ? "playing" : currentStatus;
+        });
+      }
+
+      useEffect(() => {
+        function handleKeyDown(event) {
+          const keys = {
+            ArrowUp: "UP",
+            w: "UP",
+            W: "UP",
+            ArrowDown: "DOWN",
+            s: "DOWN",
+            S: "DOWN",
+            ArrowLeft: "LEFT",
+            a: "LEFT",
+            A: "LEFT",
+            ArrowRight: "RIGHT",
+            d: "RIGHT",
+            D: "RIGHT"
+          };
+          const nextDirection = keys[event.key];
+
+          if (nextDirection) {
+            event.preventDefault();
+            changeDirection(nextDirection);
+          }
+        }
+
+        window.addEventListener("keydown", handleKeyDown);
+
+        return () => {
+          window.removeEventListener("keydown", handleKeyDown);
+        };
+      }, []);
+
+      useEffect(() => {
+        if (status !== "playing") {
+          return;
+        }
+
+        const timer = setInterval(() => {
+          const currentHead = snake[0];
+          const movement = DIRECTIONS[direction];
+          const nextHead = {
+            x: currentHead.x + movement.x,
+            y: currentHead.y + movement.y
+          };
+          const ateFood = samePosition(nextHead, food);
+          const bodyToCheck = ateFood ? snake : snake.slice(0, -1);
+          const hitWall = isOutsideBoard(nextHead);
+          const hitSnake = bodyToCheck.some((part) => samePosition(part, nextHead));
+
+          if (hitWall || hitSnake) {
+            setStatus("over");
+            return;
+          }
+
+          if (ateFood) {
+            const biggerSnake = [nextHead, ...snake];
+
+            setSnake(biggerSnake);
+            setFood(createFood(biggerSnake));
+            setScore(score + 10);
+            return;
+          }
+
+          setSnake([nextHead, ...snake.slice(0, -1)]);
+        }, speed);
+
+        return () => {
+          clearInterval(timer);
+        };
+      }, [direction, food, score, snake, speed, status]);
 
       return (
         <main className="game">
@@ -209,10 +377,7 @@
 
           <Board snake={snake} food={food} />
 
-          <section className="message">
-            <span>Press start to play.</span>
-            <button type="button">Start</button>
-          </section>
+          <GameMessage status={status} onStart={startGame} />
         </main>
       );
     }
